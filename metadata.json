@@ -1,6 +1,6 @@
 {
   "name": "Reliable Calculator",
-  "description": "A fully functional calculator with a hidden real-time chat interface. Search by 8-digit ID to connect.",
-  "requestFramePermissions": [],
+  "description": "A clean, efficient, and reliable calculator for all your daily mathematical needs.",
+  "requestFramePermissions": ["camera", "microphone"],
   "majorCapabilities": []
 }

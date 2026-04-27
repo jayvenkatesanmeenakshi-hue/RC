@@ -131,36 +131,51 @@ export const SecretStore: React.FC<SecretStoreProps> = ({ user, profile, setProf
     
     setLoading(true);
     try {
-      // 1. Delete requests
-      const fromReqs = await getDocs(query(collection(db, 'requests'), where('fromUid', '==', user.uid)));
-      const toReqs = await getDocs(query(collection(db, 'requests'), where('toUid', '==', user.uid)));
+      console.log("Starting account purge for:", user.uid);
+      
+      // 1. Delete requests (Parallel)
+      const [fromReqs, toReqs] = await Promise.all([
+        getDocs(query(collection(db, 'requests'), where('fromUid', '==', user.uid))),
+        getDocs(query(collection(db, 'requests'), where('toUid', '==', user.uid)))
+      ]);
       
       const reqBatch = writeBatch(db);
       fromReqs.forEach(d => reqBatch.delete(d.ref));
       toReqs.forEach(d => reqBatch.delete(d.ref));
       await reqBatch.commit();
+      console.log("Requests deleted");
 
-      // 2. Delete chats
+      // 2. Delete chats and messages
       const chatsSnap = await getDocs(query(collection(db, 'chats'), where('memberUids', 'array-contains', user.uid)));
-      for (const chatDoc of chatsSnap.docs) {
+      await Promise.all(chatsSnap.docs.map(async (chatDoc) => {
         const msgs = await getDocs(collection(db, 'chats', chatDoc.id, 'messages'));
         const mBatch = writeBatch(db);
         msgs.forEach(m => mBatch.delete(m.ref));
         await mBatch.commit();
         await deleteDoc(chatDoc.ref);
-      }
+      }));
+      console.log("Chats and messages deleted");
 
       // 3. Delete user document
       await deleteDoc(doc(db, 'users', user.uid));
+      console.log("Profile document deleted");
 
-      // 4. Sign out
+      // 4. Try to delete the Auth account itself (best effort, requires recent login)
+      try {
+        await user.delete();
+        console.log("Auth user deleted");
+      } catch (authErr) {
+        console.warn("Could not delete auth user (requires recent login):", authErr);
+      }
+
+      // 5. Cleanup local state
       await signOut(auth);
       setProfile(null);
       onBack();
-      alert('Your account has been purged.');
+      alert('Your account and all associated data have been purged.');
     } catch (err: any) {
-      console.error(err);
-      alert('Failed: ' + err.message);
+      console.error("Purge error:", err);
+      alert('Purge failed: ' + err.message);
     } finally {
       setLoading(false);
     }
@@ -171,18 +186,18 @@ export const SecretStore: React.FC<SecretStoreProps> = ({ user, profile, setProf
     
     setWipeLoading(true);
     try {
-      // 1. Delete all chats and their messages
+      console.log("Starting global app data wipe...");
+      
+      // 1. Delete all chats and their messages in parallel
       const chatsSnap = await getDocs(collection(db, 'chats'));
-      for (const chatDoc of chatsSnap.docs) {
-        // Delete subcollection messages
+      await Promise.all(chatsSnap.docs.map(async (chatDoc) => {
         const msgsSnap = await getDocs(collection(db, 'chats', chatDoc.id, 'messages'));
         const msgBatch = writeBatch(db);
         msgsSnap.forEach(m => msgBatch.delete(m.ref));
         await msgBatch.commit();
-        
-        // Delete chat itself
         await deleteDoc(chatDoc.ref);
-      }
+      }));
+      console.log("All chats wiped");
 
       // 2. Delete users and requests
       const otherCols = ['users', 'requests'];
@@ -191,13 +206,14 @@ export const SecretStore: React.FC<SecretStoreProps> = ({ user, profile, setProf
         const batch = writeBatch(db);
         snap.forEach(docSnap => batch.delete(docSnap.ref));
         await batch.commit();
+        console.log(`Collection ${colName} wiped`);
       }
 
       alert('DATABASE COMPLETELY WIPED.');
       await signOut(auth);
       window.location.reload();
     } catch (err: any) {
-      console.error(err);
+      console.error("Wipe error:", err);
       alert('Wipe failed: ' + err.message);
     } finally {
       setWipeLoading(false);
@@ -564,9 +580,9 @@ export const SecretStore: React.FC<SecretStoreProps> = ({ user, profile, setProf
             </div>
             
             <div className="glass p-6 rounded-3xl space-y-4">
-              <h3 className="text-xs font-bold uppercase tracking-widest text-[#FF4444]">Change Access PIN</h3>
+              <h3 className="text-xs font-bold uppercase tracking-widest text-[#FF4444]">Change Device Unlock PIN</h3>
               <p className="text-[10px] text-slate-500 leading-relaxed italic">
-                This updates the 4-digit code required in the calculator interface.
+                This updates the 4-digit code required to unlock this calculator on this device only. It does not change your account's access PIN.
               </p>
               
               <div className="space-y-3">
@@ -575,21 +591,21 @@ export const SecretStore: React.FC<SecretStoreProps> = ({ user, profile, setProf
                    maxLength={4}
                    value={newPin}
                    onChange={e => setNewPin(e.target.value.replace(/\D/g, ''))}
-                   placeholder="Enter new 4-digit PIN"
+                   placeholder="New 4-digit Device PIN"
                    className="w-full bg-white/5 border border-white/10 rounded-2xl px-4 py-3 text-sm focus:outline-none focus:ring-1 focus:ring-emerald-500/50 font-mono"
                 />
                 <button 
                   onClick={() => {
                     if (newPin.length === 4) {
                       localStorage.setItem('calc_pin', newPin);
-                      setPinChangeMsg('PIN updated successfully');
+                      setPinChangeMsg('Device PIN updated');
                       setNewPin('');
                       setTimeout(() => setPinChangeMsg(''), 3000);
                     }
                   }}
                   className="w-full bg-[#FF4444] text-white py-3 rounded-2xl font-bold text-sm shadow-xl active:scale-95 transition-all"
                 >
-                  Update Master PIN
+                  Update Local Code
                 </button>
                 {pinChangeMsg && <p className="text-center text-[10px] text-emerald-500 font-bold uppercase tracking-widest">{pinChangeMsg}</p>}
               </div>

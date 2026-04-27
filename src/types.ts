@@ -19,10 +19,13 @@ export interface FriendRequest {
 
 export interface Message {
   id?: string;
-  text: string;
+  text?: string;
   senderId: string;
   timestamp: Timestamp;
   chatId: string;
+  type: 'text' | 'image' | 'audio' | 'video';
+  mediaUrl?: string;
+  mediaName?: string;
 }
 
 export enum OperationType {
