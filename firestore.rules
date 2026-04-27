@@ -1,0 +1,50 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isSignedIn() && request.auth.uid == userId 
+        && incoming().secretId is string && incoming().secretId.size() == 8;
+      allow update: if isSignedIn() && request.auth.uid == userId
+        && incoming().secretId == existing().secretId;
+      allow delete: if isSignedIn();
+    }
+
+    match /requests/{requestId} {
+      allow list: if isSignedIn();
+      allow get: if isSignedIn() && (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
+      allow create: if isSignedIn() && incoming().fromUid == request.auth.uid;
+      allow update: if isSignedIn() && (existing().toUid == request.auth.uid || existing().fromUid == request.auth.uid);
+      allow delete: if isSignedIn();
+    }
+
+    match /chats/{chatId} {
+      allow list: if isSignedIn();
+      allow get: if isSignedIn();
+      allow create: if isSignedIn() && request.auth.uid in incoming().memberUids;
+      allow delete: if isSignedIn();
+      
+      match /messages/{messageId} {
+        allow list, get: if isSignedIn();
+        allow create, delete: if isSignedIn();
+      }
+    }
+  }
+}
